@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, apiClient } from '../api/client.ts';
+import { PasswordField } from '../components/PasswordField.tsx';
 
 type Status = 'idle' | 'loading' | 'success' | 'error';
 
@@ -18,13 +19,19 @@ export function RegisterPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setMessage('Your name is required');
+      setStatus('error');
+      return;
+    }
     setStatus('loading');
     setMessage('');
     try {
       const response = await apiClient.post<{ message: string }>('/auth/register', {
-        email,
+        email: email.trim(),
         password,
-        name: name || undefined,
+        name: trimmedName,
       });
       setMessage(response.message);
       setStatus('success');
@@ -46,10 +53,11 @@ export function RegisterPage() {
         <form onSubmit={submit} className="mt-6 grid gap-4">
           <div className="grid gap-1.5">
             <label htmlFor="register-name" className="text-sm font-semibold">
-              Name (optional)
+              Name
             </label>
             <input
               id="register-name"
+              required
               className={inputClass}
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -68,20 +76,12 @@ export function RegisterPage() {
               onChange={(event) => setEmail(event.target.value)}
             />
           </div>
-          <div className="grid gap-1.5">
-            <label htmlFor="register-password" className="text-sm font-semibold">
-              Password
-            </label>
-            <input
-              id="register-password"
-              type="password"
-              required
-              minLength={8}
-              className={inputClass}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </div>
+          <PasswordField
+            id="register-password"
+            value={password}
+            onChange={setPassword}
+            minLength={8}
+          />
           <button
             type="submit"
             disabled={status === 'loading'}

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, apiClient } from '../api/client.ts';
 import type { UserProfile } from '../api/contracts.ts';
+import { PasswordField } from '../components/PasswordField.tsx';
 
 type Status = 'idle' | 'loading' | 'error';
 
@@ -22,10 +23,16 @@ export function AcceptInvitePage({
     event.preventDefault();
     setStatus('loading');
     setMessage('');
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setMessage('Your name is required');
+      setStatus('error');
+      return;
+    }
     try {
       const user = await apiClient.post<UserProfile>('/auth/accept-invite', {
         token,
-        name,
+        name: trimmedName,
         password,
       });
       onAccepted(user);
@@ -57,20 +64,12 @@ export function AcceptInvitePage({
               onChange={(event) => setName(event.target.value)}
             />
           </div>
-          <div className="grid gap-1.5">
-            <label htmlFor="accept-password" className="text-sm font-semibold">
-              Password
-            </label>
-            <input
-              id="accept-password"
-              type="password"
-              required
-              minLength={8}
-              className={inputClass}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </div>
+          <PasswordField
+            id="accept-password"
+            value={password}
+            onChange={setPassword}
+            minLength={8}
+          />
           <button
             type="submit"
             disabled={status === 'loading'}

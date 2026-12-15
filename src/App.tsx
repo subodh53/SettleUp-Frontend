@@ -2,24 +2,37 @@ import { useEffect, useState } from 'react'
 import { apiClient } from './api/client.ts'
 import type { UserProfile } from './api/contracts.ts'
 import { HomePage } from './components/HomePage.tsx'
+import { LandingPage } from './components/LandingPage.tsx'
 import { AcceptInvitePage } from './pages/AcceptInvitePage.tsx'
 import { AnalyticsPage } from './pages/AnalyticsPage.tsx'
 import { GroupDetailPage } from './pages/GroupDetailPage.tsx'
 import { HistoryPage } from './pages/HistoryPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
-import { PeoplePage } from './pages/PeoplePage.tsx'
 import { RegisterPage } from './pages/RegisterPage.tsx'
 import { VerifyEmailPage } from './pages/VerifyEmailPage.tsx'
+
+function navClass(active: boolean, solid = false): string {
+  if (active) {
+    return solid
+      ? 'rounded-full bg-settled px-3 py-1.5 font-semibold text-white transition'
+      : 'rounded-full bg-settled/15 px-3 py-1.5 font-semibold text-settled transition'
+  }
+  return solid
+    ? 'rounded-full bg-ink px-4 py-1.5 font-semibold text-paper transition hover:bg-settled'
+    : 'rounded-full px-3 py-1.5 text-settled transition hover:bg-settled/10'
+}
 
 export default function App() {
   const path = window.location.pathname
   const [user, setUser] = useState<UserProfile | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
 
   useEffect(() => {
     apiClient
       .get<UserProfile>('/auth/me')
       .then(setUser)
       .catch(() => setUser(null))
+      .finally(() => setAuthLoading(false))
   }, [])
 
   async function logout() {
@@ -42,36 +55,27 @@ export default function App() {
           <a href="/" className="font-ledger text-2xl tracking-tight text-ink no-underline">
             SettleUp
           </a>
-          <nav className="flex items-center gap-2 text-sm">
-            <a
-              href="/"
-              className="rounded-full px-3 py-1.5 text-settled transition hover:bg-settled/10"
-            >
+          <nav aria-label="Main" className="flex flex-wrap items-center gap-2 text-sm">
+            <a href="/" aria-current={path === '/' ? 'page' : undefined} className={navClass(path === '/')}>
               Home
             </a>
-            {user ? (
+            {!authLoading && user ? (
               <>
                 <a
-                  href="/people"
-                  className="rounded-full px-3 py-1.5 text-settled transition hover:bg-settled/10"
-                >
-                  People
-                </a>
-                <a
                   href="/history"
-                  className="rounded-full px-3 py-1.5 text-settled transition hover:bg-settled/10"
+                  aria-current={path === '/history' ? 'page' : undefined}
+                  className={navClass(path === '/history')}
                 >
                   History
                 </a>
                 <a
                   href="/analytics"
-                  className="rounded-full px-3 py-1.5 text-settled transition hover:bg-settled/10"
+                  aria-current={path === '/analytics' ? 'page' : undefined}
+                  className={navClass(path === '/analytics')}
                 >
                   Analytics
                 </a>
-                <span className="rounded-full bg-settled/10 px-3 py-1.5 font-medium text-settled">
-                  {user.name ?? user.email}
-                </span>
+                <span className="px-2 py-1.5 text-ink/70">{user.name ?? user.email}</span>
                 <button
                   type="button"
                   onClick={() => void logout()}
@@ -80,17 +84,19 @@ export default function App() {
                   Log out
                 </button>
               </>
-            ) : (
+            ) : authLoading ? null : (
               <>
                 <a
                   href="/login"
-                  className="rounded-full px-3 py-1.5 text-settled transition hover:bg-settled/10"
+                  aria-current={path === '/login' ? 'page' : undefined}
+                  className={navClass(path === '/login')}
                 >
                   Log in
                 </a>
                 <a
                   href="/register"
-                  className="rounded-full bg-ink px-4 py-1.5 font-semibold text-paper transition hover:bg-settled"
+                  aria-current={path === '/register' ? 'page' : undefined}
+                  className={navClass(path === '/register', true)}
                 >
                   Register
                 </a>
@@ -112,8 +118,6 @@ export default function App() {
               window.location.assign('/')
             }}
           />
-        ) : path === '/people' ? (
-          <PeoplePage />
         ) : path === '/accept-invite' ? (
           <AcceptInvitePage
             onAccepted={(profile) => {
@@ -126,9 +130,17 @@ export default function App() {
         ) : path === '/analytics' ? (
           <AnalyticsPage />
         ) : groupId ? (
-          <GroupDetailPage groupId={groupId} currentUserId={user?.id ?? ''} />
-        ) : (
+          authLoading ? (
+            <main className="py-10"><p className="text-muted">Loading…</p></main>
+          ) : (
+            <GroupDetailPage groupId={groupId} currentUserId={user?.id ?? ''} />
+          )
+        ) : authLoading ? (
+          <main className="py-10"><p className="text-muted">Loading…</p></main>
+        ) : user ? (
           <HomePage user={user} />
+        ) : (
+          <LandingPage />
         )}
       </div>
     </div>

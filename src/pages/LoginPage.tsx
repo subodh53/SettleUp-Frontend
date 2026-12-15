@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, apiClient } from '../api/client.ts';
 import type { UserProfile } from '../api/contracts.ts';
+import { PasswordField } from '../components/PasswordField.tsx';
 
 type Status = 'idle' | 'loading' | 'error';
 
@@ -52,19 +53,7 @@ export function LoginPage({
               onChange={(event) => setEmail(event.target.value)}
             />
           </div>
-          <div className="grid gap-1.5">
-            <label htmlFor="login-password" className="text-sm font-semibold">
-              Password
-            </label>
-            <input
-              id="login-password"
-              type="password"
-              required
-              className={inputClass}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </div>
+          <PasswordField id="login-password" value={password} onChange={setPassword} />
           <button
             type="submit"
             disabled={status === 'loading'}
