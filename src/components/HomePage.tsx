@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, apiClient, type ApiPath } from '../api/client.ts';
+import { PersonPicker } from './PersonPicker.tsx';
 import type {
   BalanceView,
   Category,
@@ -45,9 +46,8 @@ export function HomePage({ user }: { user: UserProfile }) {
   // Quick split
   const [splitDescription, setSplitDescription] = useState('');
   const [splitAmount, setSplitAmount] = useState('');
-  const [personQuery, setPersonQuery] = useState('');
-  const [personResults, setPersonResults] = useState<UserSearchResult[]>([]);
-  const [searched, setSearched] = useState(false);
+  const [splitType, setSplitType] = useState<'EQUAL' | 'EXACT'>('EQUAL');
+  const [otherShare, setOtherShare] = useState('');
   const [selectedPerson, setSelectedPerson] = useState<UserSearchResult | null>(null);
   const [splitStatus, setSplitStatus] = useState<FormStatus>('idle');
   const [splitMessage, setSplitMessage] = useState('');
@@ -119,54 +119,17 @@ export function HomePage({ user }: { user: UserProfile }) {
     }
   }
 
-  async function searchPerson(event?: FormEvent) {
-    event?.preventDefault();
-    const q = personQuery.trim();
-    if (!q) {
-      setSplitMessage('Search for a person by name or email, or enter their email.');
-      setSplitStatus('error');
-      return;
-    }
-    setSplitStatus('loading');
-    setSplitMessage('');
-    try {
-      const results = await apiClient.get<UserSearchResult[]>('/users/search', { q });
-      const filtered = results.filter((r) => r.id !== userId);
-      setPersonResults(filtered);
-      setSearched(true);
-      setSplitStatus('idle');
-      if (filtered.length === 1) setSelectedPerson(filtered[0]);
-    } catch (error) {
-      setSplitMessage(error instanceof ApiError ? error.message : 'Could not search for that person');
-      setSplitStatus('error');
-    }
-  }
-
-  async function invitePerson() {
-    const email = personQuery.trim();
-    setSplitStatus('loading');
-    setSplitMessage('');
-    try {
-      const created = await apiClient.post<InvitationCreated>('/invitations', { email });
-      setSelectedPerson({ id: created.id, email: created.email, name: null, status: 'INVITED' });
-      setSplitStatus('idle');
-      setSplitMessage(`Invited ${created.email}. They can be part of this split now.`);
-    } catch (error) {
-      setSplitMessage(error instanceof ApiError ? error.message : 'Could not invite that email');
-      setSplitStatus('error');
-    }
-  }
-
-  async function resolvePerson(): Promise<UserSearchResult | null> {
-    if (selectedPerson) return selectedPerson;
-    const q = personQuery.trim();
-    if (!q) return null;
-    const results = await apiClient.get<UserSearchResult[]>('/users/search', { q });
-    const match = results.find((r) => r.id !== userId);
-    if (match) return match;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q)) return null;
-    const created = await apiClient.post<InvitationCreated>('/invitations', { email: q });
+  async function invitePerson(email: string): Promise<UserSearchResult> {
+    const created = await apiClient.post<InvitationCreated>('/invitations', { email });
     return { id: created.id, email: created.email, name: null, status: 'INVITED' };
+  }
+
+  function parseCents(text: string): number | null {
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+    const value = Number(trimmed);
+    if (!Number.isFinite(value)) return null;
+    return Math.round(value * 100);
   }
 
   async function splitExpense(event: FormEvent<HTMLFormElement>) {
@@ -185,20 +148,26 @@ export function HomePage({ user }: { user: UserProfile }) {
       setSplitStatus('error');
       return;
     }
-    if (!selectedPerson && !personQuery.trim()) {
-      setSplitMessage('Tell us who you are splitting with.');
+    if (!selectedPerson) {
+      setSplitMessage('Choose who you are splitting with.');
       setSplitStatus('error');
       return;
+    }
+    let otherShareCents: number | null = null;
+    if (splitType === 'EXACT') {
+      otherShareCents = parseCents(otherShare);
+      if (otherShareCents === null || otherShareCents <= 0 || otherShareCents >= amountCents) {
+        setSplitMessage(
+          'Enter their share — more than $0.00 and less than the total amount.',
+        );
+        setSplitStatus('error');
+        return;
+      }
     }
     setSplitStatus('loading');
     setSplitMessage('');
     try {
-      const person = await resolvePerson();
-      if (!person) {
-        setSplitMessage('We could not find that person. Try a full email to invite them.');
-        setSplitStatus('error');
-        return;
-      }
+      const person = selectedPerson;
       if (person.id === userId) {
         setSplitMessage('You cannot split an expense with yourself.');
         setSplitStatus('error');
@@ -217,9 +186,15 @@ export function HomePage({ user }: { user: UserProfile }) {
         amountCents,
         categoryId,
         paidByUserId: userId,
-        splitType: 'EQUAL',
+        splitType,
         spentAt: new Date().toISOString(),
-        participants: [{ userId }, { userId: person.id }],
+        participants:
+          splitType === 'EXACT' && otherShareCents !== null
+            ? [
+                { userId, amountCents: amountCents - otherShareCents },
+                { userId: person.id, amountCents: otherShareCents },
+              ]
+            : [{ userId }, { userId: person.id }],
       });
       window.location.assign(`/groups/${group.id}`);
     } catch (error) {
@@ -228,7 +203,26 @@ export function HomePage({ user }: { user: UserProfile }) {
     }
   }
 
-  const personLooksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(personQuery.trim());
+  const previewAmountCents = parseCents(splitAmount);
+  const previewOtherCents = splitType === 'EXACT' ? parseCents(otherShare) : null;
+  const previewValid =
+    previewAmountCents !== null &&
+    previewAmountCents > 0 &&
+    (splitType === 'EQUAL' ||
+      (previewOtherCents !== null &&
+        previewOtherCents > 0 &&
+        previewOtherCents < previewAmountCents));
+  const fmtCents = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+  const previewYourCents =
+    previewValid && previewAmountCents !== null
+      ? splitType === 'EXACT' && previewOtherCents !== null
+        ? previewAmountCents - previewOtherCents
+        : Math.floor(previewAmountCents / 2) + (previewAmountCents % 2)
+      : null;
+  const previewOtherShareCents =
+    previewValid && previewAmountCents !== null && previewYourCents !== null
+      ? previewAmountCents - previewYourCents
+      : null;
 
   return (
     <main>
@@ -310,40 +304,104 @@ export function HomePage({ user }: { user: UserProfile }) {
               <label htmlFor="split-amount" className="text-sm font-semibold">Amount</label>
               <input id="split-amount" required type="number" min="0.01" step="0.01" inputMode="decimal" placeholder="24.00" className={inputClass} value={splitAmount} onChange={(e) => setSplitAmount(e.target.value)} />
             </div>
-            <div className="grid gap-1.5">
-              <label htmlFor="split-person" className="text-sm font-semibold">Split with</label>
-              <div className="flex gap-2">
-                <input id="split-person" placeholder="Name or email" className={inputClass} value={personQuery} onChange={(e) => { setPersonQuery(e.target.value); setSelectedPerson(null); setSearched(false); setPersonResults([]); }} />
-                <button type="button" onClick={() => void searchPerson()} disabled={splitStatus === 'loading'} className="shrink-0 rounded-full px-4 py-2 text-sm font-semibold ring-1 ring-ink/20 transition hover:bg-ink/5 disabled:opacity-60">
-                  Search
+            {selectedPerson ? (
+              <div className="grid gap-1.5">
+                <span className="text-sm font-semibold">Split with</span>
+                <p className="flex items-center justify-between gap-3 rounded-xl bg-settled/10 px-4 py-3 ring-1 ring-settled/20">
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold text-settled">
+                      {selectedPerson.name ?? selectedPerson.email}
+                    </span>
+                    <span className="block truncate text-sm text-muted">
+                      {selectedPerson.email}
+                      {selectedPerson.status === 'INVITED' ? ' · Invited' : ''}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Clear selected person"
+                    onClick={() => setSelectedPerson(null)}
+                    className="shrink-0 rounded-full px-3 py-1 text-sm font-semibold text-settled transition hover:bg-settled/15"
+                  >
+                    Change
+                  </button>
+                </p>
+              </div>
+            ) : (
+              <PersonPicker
+                id="split-person"
+                label="Split with"
+                placeholder="Search by name or email"
+                excludeIds={new Set([userId])}
+                disabled={splitStatus === 'loading'}
+                onSelect={(person) => {
+                  setSelectedPerson(person);
+                  setSplitMessage('');
+                  setSplitStatus('idle');
+                }}
+                onInvite={invitePerson}
+              />
+            )}
+            <div>
+              <span className="text-sm font-semibold">Split</span>
+              <div className="mt-2 flex gap-2" role="group" aria-label="Split type">
+                <button
+                  type="button"
+                  aria-pressed={splitType === 'EQUAL'}
+                  onClick={() => setSplitType('EQUAL')}
+                  className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                    splitType === 'EQUAL'
+                      ? 'bg-settled text-white'
+                      : 'bg-paper text-ink ring-1 ring-rule hover:ring-settled/40'
+                  }`}
+                >
+                  Equal
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={splitType === 'EXACT'}
+                  onClick={() => setSplitType('EXACT')}
+                  className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                    splitType === 'EXACT'
+                      ? 'bg-settled text-white'
+                      : 'bg-paper text-ink ring-1 ring-rule hover:ring-settled/40'
+                  }`}
+                >
+                  Exact
                 </button>
               </div>
-              {selectedPerson && (
-                <p className="text-sm font-medium text-settled">
-                  Splitting with {selectedPerson.name ?? selectedPerson.email} ({selectedPerson.email})
-                </p>
-              )}
-              {searched && personResults.length > 0 && (
-                <ul className="divide-y divide-rule rounded-2xl ring-1 ring-rule">
-                  {personResults.map((person) => (
-                    <li key={person.id}>
-                      <button type="button" onClick={() => setSelectedPerson(person)} aria-pressed={selectedPerson?.id === person.id} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-paper">
-                        <span><span className="block font-semibold">{person.name ?? person.email}</span><span className="block text-sm text-muted">{person.email}</span></span>
-                        <span className="text-xs font-semibold text-settled">{person.status === 'ACTIVE' ? 'Active' : 'Invited'}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {searched && personResults.length === 0 && personLooksLikeEmail && (
-                <button type="button" onClick={() => void invitePerson()} disabled={splitStatus === 'loading'} className="justify-self-start rounded-full px-4 py-2 text-sm font-semibold text-settled ring-1 ring-settled/40 transition hover:bg-settled/10 disabled:opacity-60">
-                  Invite {personQuery.trim()} and split with them
-                </button>
-              )}
-              {searched && personResults.length === 0 && !personLooksLikeEmail && (
-                <p className="text-sm text-muted">No one matches that search. Try their full email address to invite them.</p>
-              )}
             </div>
+            {splitType === 'EXACT' && (
+              <div className="grid gap-1.5">
+                <label htmlFor="split-other-share" className="text-sm font-semibold">
+                  {selectedPerson
+                    ? `${selectedPerson.name ?? selectedPerson.email}’s share`
+                    : 'Their share'}
+                </label>
+                <input
+                  id="split-other-share"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  className={inputClass}
+                  value={otherShare}
+                  onChange={(e) => setOtherShare(e.target.value)}
+                />
+              </div>
+            )}
+            <p className="text-sm text-muted" role="status">
+              {previewValid && previewYourCents !== null && previewOtherShareCents !== null
+                ? `You ${fmtCents(previewYourCents)} · ${
+                    selectedPerson
+                      ? (selectedPerson.name ?? selectedPerson.email)
+                      : 'them'
+                  } ${fmtCents(previewOtherShareCents)}`
+                : splitType === 'EXACT'
+                  ? 'Enter the total and their share to preview the split.'
+                  : 'Enter an amount to preview the split.'}
+            </p>
             <button type="submit" disabled={splitStatus === 'loading'} className="justify-self-start rounded-full bg-settled px-5 py-2.5 font-semibold text-white transition hover:bg-ink disabled:cursor-wait disabled:opacity-60">
               {splitStatus === 'loading' ? 'Splitting…' : 'Split expense'}
             </button>

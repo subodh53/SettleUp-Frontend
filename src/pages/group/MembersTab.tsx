@@ -4,11 +4,12 @@ import type {
   BalanceView,
   GroupDetail,
   GroupMemberView,
+  InvitationCreated,
   UserSearchResult,
 } from '../../api/contracts.ts';
+import { PersonPicker } from '../../components/PersonPicker.tsx';
 
 type Status = 'loading' | 'done' | 'error';
-type SearchStatus = 'idle' | 'loading' | 'done' | 'error';
 
 const inputClass =
   'w-full rounded-xl border border-rule bg-surface px-4 py-3 transition focus:border-settled focus:outline-none focus:ring-2 focus:ring-settled/30';
@@ -64,10 +65,6 @@ export function MembersTab({
   const [removingBusyId, setRemovingBusyId] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState('');
 
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<UserSearchResult[]>([]);
-  const [searchStatus, setSearchStatus] = useState<SearchStatus>('idle');
-  const [searchMessage, setSearchMessage] = useState('');
   const [selected, setSelected] = useState<UserSearchResult | null>(null);
   const [promoteName, setPromoteName] = useState('');
   const [addingId, setAddingId] = useState<string | null>(null);
@@ -152,9 +149,7 @@ export function MembersTab({
   const activeMemberIds = new Set(
     detail.members.filter((m) => !m.leftAt).map((m) => m.userId),
   );
-  const visibleResults = results.filter(
-    (person) => person.id !== currentUserId && !activeMemberIds.has(person.id),
-  );
+  const excludeIds = new Set<string>([...activeMemberIds, currentUserId]);
 
   async function confirmRemove(member: GroupMemberView) {
     setRemovingBusyId(member.userId);
@@ -175,29 +170,10 @@ export function MembersTab({
     }
   }
 
-  async function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = query.trim();
-    if (!trimmed.includes('@') && trimmed.length < 2) {
-      setSearchMessage('Enter at least 2 characters or a full email address.');
-      setSearchStatus('error');
-      return;
-    }
-    setSearchStatus('loading');
-    setSearchMessage('');
-    try {
-      const found = await apiClient.get<UserSearchResult[]>('/users/search', {
-        q: trimmed,
-      });
-      setResults(found);
-      setSearchStatus('done');
-    } catch (error) {
-      setResults([]);
-      setSearchMessage(
-        error instanceof ApiError ? error.message : 'Search failed',
-      );
-      setSearchStatus('error');
-    }
+  async function invitePerson(email: string): Promise<UserSearchResult> {
+    // No groupId: adding goes through addMember below so DIRECT-promotion applies.
+    const created = await apiClient.post<InvitationCreated>('/invitations', { email });
+    return { id: created.id, email: created.email, name: null, status: 'INVITED' };
   }
 
   async function addMember(
@@ -217,9 +193,6 @@ export function MembersTab({
         },
       );
       setSelected(null);
-      setResults([]);
-      setQuery('');
-      setSearchStatus('idle');
       setAddSuccess(`${person.name ?? person.email} added to the group.`);
       onChanged();
       await load();
@@ -347,65 +320,18 @@ export function MembersTab({
       ) : (
         <section className="mt-8">
           <h3 className="text-xl font-semibold tracking-tight">Add a member</h3>
-          <form onSubmit={search} className="mt-4 flex max-w-lg gap-3">
-            <input
-              id="member-search-input"
-              aria-label="Search people to add"
-              placeholder="Search by name or email"
-              className={inputClass}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <button
-              type="submit"
-              disabled={searchStatus === 'loading'}
-              className="shrink-0 rounded-full bg-ink px-5 py-3 font-semibold text-paper transition hover:bg-settled disabled:cursor-wait disabled:opacity-60"
-            >
-              {searchStatus === 'loading' ? 'Searching…' : 'Search'}
-            </button>
-          </form>
-
-          {searchStatus === 'error' && (
-            <p
-              role="alert"
-              className="mt-5 max-w-lg rounded-2xl bg-debt/10 px-4 py-3 text-sm font-medium text-debt ring-1 ring-debt/20"
-            >
-              {searchMessage}
-            </p>
-          )}
-
-          {searchStatus === 'done' && visibleResults.length === 0 && (
-            <p className="mt-6 max-w-lg text-muted">
-              No one matches “{query.trim()}” yet. Try an email address.
-            </p>
-          )}
-
-          {visibleResults.length > 0 && (
-            <ul className="mt-6 max-w-lg divide-y divide-rule rounded-3xl bg-surface px-5 shadow-lg ring-1 ring-ink/10">
-              {visibleResults.map((person) => (
-                <li
-                  key={person.id}
-                  className="flex items-center justify-between gap-3 py-4"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold">
-                      {person.name ?? person.email}
-                    </p>
-                    <p className="truncate text-sm text-muted">
-                      {person.email}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={addingId === person.id}
-                    onClick={() => handleAddClick(person)}
-                    className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper transition hover:bg-settled disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {addingId === person.id ? 'Adding…' : 'Add'}
-                  </button>
-                </li>
-              ))}
-            </ul>
+          {!selected && (
+            <div className="mt-4 max-w-lg">
+              <PersonPicker
+                id="member-search-input"
+                label="Search people to add"
+                placeholder="Search by name or email"
+                excludeIds={excludeIds}
+                onSelect={handleAddClick}
+                onInvite={invitePerson}
+                inviteLabelForEmail={(email) => `Invite ${email} and add them to the group`}
+              />
+            </div>
           )}
 
           {selected && promoting && (
