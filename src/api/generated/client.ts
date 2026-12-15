@@ -15,6 +15,7 @@ export class ApiError extends Error {
 export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
+  query?: Record<string, string>;
   signal?: AbortSignal;
 }
 
@@ -22,8 +23,9 @@ export async function apiRequest<TResponse>(
   path: ApiPath,
   options: ApiRequestOptions = {},
 ): Promise<TResponse> {
-  const { body, method = 'GET', signal } = options;
-  const response = await fetch(`/api${path}`, {
+  const { body, method = 'GET', query, signal } = options;
+  const queryString = query ? `?${new URLSearchParams(query)}` : '';
+  const response = await fetch(`/api${path}${queryString}`, {
     method,
     credentials: 'same-origin',
     signal,
@@ -54,7 +56,8 @@ export async function apiRequest<TResponse>(
 }
 
 export const api = {
-  get: <TResponse>(path: ApiPath) => apiRequest<TResponse>(path),
+  get: <TResponse>(path: ApiPath, query?: Record<string, string>) =>
+    apiRequest<TResponse>(path, { query }),
   post: <TResponse, TBody = unknown>(path: ApiPath, body?: TBody) =>
     apiRequest<TResponse>(path, { method: 'POST', body }),
   patch: <TResponse, TBody = unknown>(path: ApiPath, body?: TBody) =>
