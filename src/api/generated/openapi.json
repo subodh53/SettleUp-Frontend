@@ -253,6 +253,27 @@
         "tags": [
           "Groups"
         ]
+      },
+      "patch": {
+        "operationId": "GroupsController_rename",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Groups"
+        ]
       }
     },
     "/groups/{id}/balances": {

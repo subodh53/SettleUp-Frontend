@@ -7,6 +7,7 @@ const VERBS: Record<string, string> = {
   EXPENSE_UPDATED: 'updated an expense',
   EXPENSE_DELETED: 'deleted an expense',
   GROUP_CREATED: 'created this group',
+  GROUP_RENAMED: 'renamed this group',
   GROUP_PROMOTED: 'turned this into a group',
   MEMBER_ADDED: 'added a member',
   MEMBER_REMOVED: 'removed a member',
