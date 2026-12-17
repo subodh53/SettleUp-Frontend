@@ -133,12 +133,18 @@ export default function App() {
             }}
           />
         ) : path === '/profile' ? (
-          <ProfilePage
-            profile={user!}
-            onUpdated={(updated) => {
-              setUser(updated)
-            }}
-          />
+          authLoading ? (
+            <main className="py-10"><p className="text-muted">Loading…</p></main>
+          ) : user ? (
+            <ProfilePage
+              profile={user}
+              onUpdated={(updated) => {
+                setUser(updated)
+              }}
+            />
+          ) : (
+            <main className="py-10"><p className="text-muted">Not logged in.</p></main>
+          )
         ) : path === '/history' ? (
           <HistoryPage />
         ) : path === '/analytics' ? (

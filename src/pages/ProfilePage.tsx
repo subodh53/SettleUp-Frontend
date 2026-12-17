@@ -71,7 +71,7 @@ export function ProfilePage({
             <input
               id="profile-email"
               type="email"
-              readOnly
+              disabled
               className={inputClass}
               value={profile.email}
             />
