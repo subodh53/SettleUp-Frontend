@@ -16,23 +16,33 @@ in exact cents.
   three-step explainer with Register / Log in calls to action; signed-in
   users see the dashboard instead (no flash of the landing page while the
   session check is in flight).
-- **Dashboard** — real net position across all groups (summed from per-group
-  balances, with a loading placeholder instead of a misleading zero), group
-  list with per-group nets, and two quick actions explained below.
+- **Dashboard** — real net position across all groups (summed per currency,
+  never mixed), with per-currency subtotals shown in viewer locale (e.g.
+  `€24.00 owed · $10.00 owed`); group list with per-group nets, and two quick
+  actions explained below.
 - **Quick actions**
-  - *Create a group* — name-only inline form, lands on the new group.
+  - *Create a group* — name + currency dropdown (pre-filled from your profile
+    default currency), lands on the new group.
   - *Split an expense with someone* — dynamic people picker (debounced
     autocomplete, keyboard navigation, invite-by-email when nobody matches),
-    amount/description, and **Equal / Exact** split types with a live
-    share preview.
-- **Group pages** — Expenses, Balances, Activity, and Members tabs; add
-  expenses (equal or exact splits), rename the group inline, add or invite
-  members, and settle up — settlement preview and execution lock the covered
-  expenses.
-- **Auth flows** — register (name required), email verification, login,
-  accept-invite — each with show/hide password toggles.
-- **History & analytics** — cross-group activity feed and spend analytics
-  (by category / month) for the signed-in user.
+    amount/description, category, and **Equal / Exact** split types with a live
+    share preview in the effective currency.
+- **Group pages** — currency badge next to type/archived chips; Expenses,
+  Balances, Activity, and Members tabs; add expenses (equal or exact splits,
+  locale-aware amount entry accepting e.g. `1.234,56` German style), rename the
+  group inline, add or invite members, edit group currency (only until the
+  first expense, then locked), and settle up — settlement preview and
+  execution lock the covered expenses. All amounts render in the group's
+  currency via viewer-locale formatting.
+- **Auth flows** — register (name required, default-currency dropdown
+  pre-filled from your timezone), email verification, login, accept-invite
+  (default-currency dropdown) — each with show/hide password toggles.
+- **Profile page** — `/profile` (auth-guarded): email read-only, editable
+  name, default-currency dropdown; changes persist via `PATCH /auth/me` and
+  are reflected in the header name and new-group pre-fill.
+- **History & analytics** — cross-group activity feed (amounts shown in each
+  group's currency) and spend analytics (by category / month) for the
+  signed-in user, with a currency selector defaulting to your profile currency.
 
 ## Tech stack
 
@@ -112,15 +122,16 @@ logged-in users never briefly see the landing page or the wrong nav.
 | `/register` | Registration (name required, password show/hide) |
 | `/verify-email` | Email verification result |
 | `/login` | Login (password show/hide) |
-| `/accept-invite` | Invite acceptance (name + password) |
+| `/accept-invite` | Invite acceptance (name + password, default currency) |
 | `/history` | Cross-group activity feed |
 | `/analytics` | Spend analytics |
+| `/profile` | Profile: email, name, default currency (auth-guarded) |
 | `/groups/:id` | Group detail: Expenses · Balances · Activity · Members tabs, inline rename, Settle-up dialog |
 
 The header highlights exactly the current route (`aria-current` derived
 from the pathname; no item is highlighted on group pages), shows Home /
-History / Analytics + the user’s name as plain text + Log out when signed
-in, and Log in / Register when not.
+History / Analytics + the user’s name (links to `/profile`) + Log out when
+signed in, and Log in / Register when not.
 
 ## Key components
 
@@ -130,12 +141,21 @@ in, and Log in / Register when not.
   is a valid email. Invite and add flows live in the parents.
 - **`components/PasswordField.tsx`** — password input with an accessible
   Show/Hide toggle.
-- **`components/HomePage.tsx`** — dashboard: net-across-groups hero, group
-  list, create-group and quick-split forms (Equal/Exact with live preview).
+- **`components/HomePage.tsx`** — dashboard: net-across-groups hero with
+  per-currency subtotals, group list, create-group and quick-split forms
+  (Equal/Exact with live preview, currency dropdown).
 - **`components/LandingPage.tsx`** — logged-out landing page.
+- **`lib/currencies.ts`** — shared `CURRENCIES` list (25 codes, mirrors
+  backend whitelist) and `suggestCurrencyFromTimezone()` (EUR fallback).
+- **`lib/money.ts`** — `formatMoney` (viewer-locale `Intl.NumberFormat`),
+  `parseAmountToCents` (locale-aware integer string math, accepts
+  `1.234,56` German style), `formatAmountForInput` (round-trips through the
+  parser).
 - **`pages/group/*`** — `ExpensesTab`, `BalancesTab`, `ActivityTab`/
   `ActivityList`, `MembersTab` (picker + invite + DIRECT-promotion rename),
   and `SettleUpDialog` (settlement preview/execute).
+- **`pages/ProfilePage.tsx`** — name + default-currency editing, saves via
+  `PATCH /auth/me`.
 
 ## Design system
 
@@ -166,9 +186,12 @@ frontend/
       LandingPage.tsx  HomePage.tsx  PersonPicker.tsx  PasswordField.tsx
     pages/
       RegisterPage.tsx  LoginPage.tsx  VerifyEmailPage.tsx  AcceptInvitePage.tsx
-      HistoryPage.tsx  AnalyticsPage.tsx  GroupDetailPage.tsx
+      HistoryPage.tsx  AnalyticsPage.tsx  GroupDetailPage.tsx ProfilePage.tsx
       group/            ExpensesTab, BalancesTab, ActivityTab/List,
                         MembersTab, SettleUpDialog
+    lib/
+      currencies.ts     CURRENCIES list + suggestCurrencyFromTimezone
+      money.ts          formatMoney / parseAmountToCents / formatAmountForInput
 ```
 
 ## Deployment (Netlify)
