@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, apiClient, type ApiPath } from '../../api/client.ts';
-import type {
-  Category,
-  ExpenseView,
-  GroupMemberView,
-} from '../../api/contracts.ts';
+import type { Category, ExpenseView, GroupMemberView } from '../../api/contracts.ts';
+
+import { formatMoney, formatAmountForInput, parseAmountToCents } from '../../lib/money.ts';
 
 type SplitType = 'EQUAL' | 'EXACT';
 
 interface ExpensesTabProps {
   groupId: string;
   currentUserId: string;
+  groupCurrency: string;
   members: GroupMemberView[];
   archived: boolean;
   onChanged: () => void;
@@ -23,19 +22,6 @@ const smallInputClass =
   'w-28 rounded-lg border border-rule bg-surface px-3 py-2 text-sm transition focus:border-settled focus:outline-none focus:ring-2 focus:ring-settled/30';
 
 const labelClass = 'text-sm font-semibold';
-
-function fmt(cents: number): string {
-  const sign = cents < 0 ? '-' : '';
-  return `${sign}$${(Math.abs(cents) / 100).toFixed(2)}`;
-}
-
-function parseDollarsToCents(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const dollars = Number(trimmed);
-  if (!Number.isFinite(dollars)) return null;
-  return Math.round(dollars * 100);
-}
 
 function toLocalInputValue(value: Date): string {
   const local = new Date(value.getTime() - value.getTimezoneOffset() * 60_000);
@@ -62,6 +48,7 @@ function byId(template: ApiPath, id: string): ApiPath {
 export function ExpensesTab({
   groupId,
   currentUserId,
+  groupCurrency,
   members,
   archived,
   onChanged,
@@ -146,9 +133,9 @@ export function ExpensesTab({
     };
   }, [groupId]);
 
-  const totalCents = parseDollarsToCents(amount);
+  const totalCents = parseAmountToCents(amount);
   const exactSumCents = selectedIds.reduce(
-    (sum, userId) => sum + (parseDollarsToCents(exactAmounts[userId] ?? '') ?? 0),
+    (sum, userId) => sum + (parseAmountToCents(exactAmounts[userId] ?? '') ?? 0),
     0,
   );
   const exactSubmitDisabled =
@@ -181,7 +168,7 @@ export function ExpensesTab({
   function startEdit(expense: ExpenseView) {
     setEditing(expense);
     setDescription(expense.description);
-    setAmount((expense.amountCents / 100).toFixed(2));
+    setAmount(formatAmountForInput(expense.amountCents));
     setCategoryId(expense.categoryId);
     setPayerId(expense.paidByUserId);
     setDateValue(toLocalInputValue(new Date(expense.spentAt)));
@@ -194,7 +181,7 @@ export function ExpensesTab({
       Object.fromEntries(
         ordered.map((split) => [
           split.userId,
-          (split.amountCents / 100).toFixed(2),
+          formatAmountForInput(split.amountCents),
         ]),
       ),
     );
@@ -213,7 +200,7 @@ export function ExpensesTab({
       return;
     }
     if (totalCents === null || totalCents <= 0) {
-      setFormError('Enter an amount greater than $0.');
+      setFormError('Enter an amount greater than 0.');
       return;
     }
     if (!categoryId) {
@@ -237,7 +224,7 @@ export function ExpensesTab({
     const exactCents: Record<string, number> = {};
     for (const userId of selectedIds) {
       exactCents[userId] =
-        parseDollarsToCents(exactAmounts[userId] ?? '') ?? 0;
+        parseAmountToCents(exactAmounts[userId] ?? '') ?? 0;
     }
 
     const body = {
@@ -359,7 +346,7 @@ export function ExpensesTab({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <label htmlFor="expense-amount" className={labelClass}>
-                  Amount ($)
+                  Amount {groupCurrency}
                 </label>
                 <input
                   id="expense-amount"
@@ -369,6 +356,17 @@ export function ExpensesTab({
                   className={inputClass}
                   value={amount}
                   onChange={(event) => setAmount(event.target.value)}
+                  onKeyDown={(event) => {
+                    const key = event.key;
+                    if (
+                      key.length === 1 &&
+                      !/[\d.,]/.test(key) &&
+                      !event.ctrlKey &&
+                      !event.metaKey
+                    ) {
+                      event.preventDefault();
+                    }
+                  }}
                 />
               </div>
               <div className="grid gap-1.5">
@@ -517,7 +515,7 @@ export function ExpensesTab({
                     {equalShares().map((share) => (
                       <li key={share.userId}>
                         <span className="font-ledger tabular-nums">
-                          {`${memberName(share.userId)} ${fmt(share.cents)}`}
+                          {formatMoney(share.cents, groupCurrency)}
                         </span>
                       </li>
                     ))}
@@ -526,16 +524,16 @@ export function ExpensesTab({
               ) : (
                 <>
                   <p>
-                    {`Shares sum to ${fmt(exactSumCents)} of ${fmt(previewTotalCents)} total.`}
+                    {`Shares sum to ${formatMoney(exactSumCents, groupCurrency)} of ${formatMoney(previewTotalCents, groupCurrency)} total.`}
                   </p>
                   {exactSumCents < previewTotalCents && (
                     <p className="mt-1 font-medium text-debt">
-                      {`Add ${fmt(previewTotalCents - exactSumCents)} more.`}
+                      {`Add ${formatMoney(previewTotalCents - exactSumCents, groupCurrency)} more.`}
                     </p>
                   )}
                   {exactSumCents > previewTotalCents && (
                     <p className="mt-1 font-medium text-debt">
-                      {`Remove ${fmt(exactSumCents - previewTotalCents)}.`}
+                      {`Remove ${formatMoney(exactSumCents - previewTotalCents, groupCurrency)}.`}
                     </p>
                   )}
                 </>
@@ -611,7 +609,7 @@ export function ExpensesTab({
                     )}
                   </p>
                   <p className="mt-0.5 text-sm text-muted">
-                    {`${memberName(expense.paidByUserId)} paid ${fmt(expense.amountCents)} · ${formatDate(expense.spentAt)}`}
+                    {`${memberName(expense.paidByUserId)} paid ${formatMoney(expense.amountCents, groupCurrency)} · ${formatDate(expense.spentAt)}`}
                   </p>
 
                   {canEdit &&
@@ -661,11 +659,11 @@ export function ExpensesTab({
 
                 <div className="shrink-0 text-right">
                   <p className="font-ledger font-semibold tabular-nums">
-                    {fmt(expense.amountCents)}
+                    {formatMoney(expense.amountCents, groupCurrency)}
                   </p>
                   {yourSplit && (
                     <p className="text-sm text-muted">
-                      {`Your share ${fmt(yourSplit.amountCents)}`}
+                      {`Your share ${formatMoney(yourSplit.amountCents, groupCurrency)}`}
                     </p>
                   )}
                 </div>

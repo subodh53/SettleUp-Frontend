@@ -3,7 +3,27 @@ export interface UserProfile {
   email: string;
   name: string | null;
   status: 'INVITED' | 'ACTIVE' | 'DISABLED';
+  defaultCurrency: string;
   emailVerifiedAt: string | null;
+}
+
+export interface RegisterRequest {
+  email: string;
+  password: string;
+  name: string;
+  defaultCurrency?: string;
+}
+
+export interface AcceptInviteRequest {
+  token: string;
+  name: string;
+  password: string;
+  defaultCurrency?: string;
+}
+
+export interface UpdateProfileRequest {
+  name?: string;
+  defaultCurrency?: string;
 }
 
 export interface UserSearchResult {
@@ -26,8 +46,21 @@ export interface GroupSummary {
   id: string;
   type: GroupType;
   name: string;
+  currency: string;
   archivedAt: string | null;
   memberCount: number;
+  directOtherUserId: string | null;
+}
+
+export interface CreateGroupRequest {
+  name?: string;
+  otherUserId?: string;
+  currency?: string;
+}
+
+export interface PatchGroupRequest {
+  name?: string;
+  currency?: string;
 }
 
 export interface GroupMemberView {
@@ -43,6 +76,9 @@ export interface GroupDetail {
   id: string;
   type: GroupType;
   name: string;
+  currency: string;
+  hasExpenses: boolean;
+  directOtherUserId: string | null;
   archivedAt: string | null;
   createdAt: string;
   members: GroupMemberView[];

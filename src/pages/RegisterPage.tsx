@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, apiClient } from '../api/client.ts';
 import { PasswordField } from '../components/PasswordField.tsx';
+import { CURRENCIES, suggestCurrencyFromTimezone } from '../lib/currencies.ts';
 
 type Status = 'idle' | 'loading' | 'success' | 'error';
 
@@ -14,6 +15,9 @@ export function RegisterPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [defaultCurrency, setDefaultCurrency] = useState(
+    suggestCurrencyFromTimezone(),
+  );
   const [status, setStatus] = useState<Status>('idle');
   const [message, setMessage] = useState('');
 
@@ -32,6 +36,7 @@ export function RegisterPage() {
         email: email.trim(),
         password,
         name: trimmedName,
+        defaultCurrency,
       });
       setMessage(response.message);
       setStatus('success');
@@ -82,6 +87,23 @@ export function RegisterPage() {
             onChange={setPassword}
             minLength={8}
           />
+          <div className="grid gap-1.5">
+            <label htmlFor="register-currency" className="text-sm font-semibold">
+              Default currency
+            </label>
+            <select
+              id="register-currency"
+              className={inputClass}
+              value={defaultCurrency}
+              onChange={(event) => setDefaultCurrency(event.target.value)}
+            >
+              {CURRENCIES.map((currency) => (
+                <option key={currency.code} value={currency.code}>
+                  {currency.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <button
             type="submit"
             disabled={status === 'loading'}

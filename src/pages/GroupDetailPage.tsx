@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, apiClient, type ApiPath } from '../api/client.ts';
-import type { GroupDetail } from '../api/contracts.ts';
+import type {
+  BalanceView,
+  GroupDetail,
+  PatchGroupRequest,
+} from '../api/contracts.ts';
+import { CURRENCIES } from '../lib/currencies.ts';
 import { ActivityTab } from './group/ActivityTab.tsx';
 import { BalancesTab } from './group/BalancesTab.tsx';
 import { ExpensesTab } from './group/ExpensesTab.tsx';
@@ -10,6 +15,7 @@ import { SettleUpDialog } from './group/SettleUpDialog.tsx';
 type Tab = 'expenses' | 'balances' | 'activity' | 'members';
 type Status = 'loading' | 'done' | 'error';
 type RenameStatus = 'idle' | 'saving' | 'error';
+type CurrencyStatus = 'idle' | 'saving' | 'error';
 
 const inputClass =
   'w-full rounded-xl border border-rule bg-surface px-4 py-2.5 transition focus:border-settled focus:outline-none focus:ring-2 focus:ring-settled/30';
@@ -36,6 +42,7 @@ export function GroupDetailPage({
 }) {
   const [status, setStatus] = useState<Status>('loading');
   const [group, setGroup] = useState<GroupDetail | null>(null);
+  const [balances, setBalances] = useState<BalanceView[]>([]);
   const [message, setMessage] = useState('');
   const [tab, setTab] = useState<Tab>('expenses');
   const [settleOpen, setSettleOpen] = useState(false);
@@ -44,6 +51,9 @@ export function GroupDetailPage({
   const [nameDraft, setNameDraft] = useState('');
   const [renameStatus, setRenameStatus] = useState<RenameStatus>('idle');
   const [renameMessage, setRenameMessage] = useState('');
+  const [currencyDraft, setCurrencyDraft] = useState('');
+  const [currencyStatus, setCurrencyStatus] = useState<CurrencyStatus>('idle');
+  const [currencyMessage, setCurrencyMessage] = useState('');
 
   const refresh = useCallback(() => {
     setRefreshKey((key) => key + 1);
@@ -53,10 +63,19 @@ export function GroupDetailPage({
     let cancelled = false;
     apiClient
       .getById<GroupDetail>('/groups/{id}', groupId)
-      .then((detail) => {
+      .then(async (detail) => {
         if (cancelled) return;
         setGroup(detail);
         setStatus('done');
+        try {
+          const loaded = await apiClient.getById<BalanceView[]>(
+            '/groups/{id}/balances',
+            groupId,
+          );
+          if (!cancelled) setBalances(loaded);
+        } catch {
+          if (!cancelled) setBalances([]);
+        }
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -70,7 +89,15 @@ export function GroupDetailPage({
     };
   }, [groupId, refreshKey]);
 
+  useEffect(() => {
+    if (group) {
+      setCurrencyDraft(group.currency);
+    }
+  }, [group?.currency, group?.id]);
+
   const archived = group?.archivedAt !== null && group !== null;
+  const currentUserNetCents =
+    balances.find((b) => b.userId === currentUserId)?.netCents ?? 0;
 
   function startEditName() {
     if (!group) return;
@@ -113,6 +140,30 @@ export function GroupDetailPage({
         error instanceof ApiError ? error.message : 'Could not rename this group',
       );
       setRenameStatus('error');
+    }
+  }
+
+  async function submitCurrency(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!group || currencyDraft === group.currency) return;
+    const body: PatchGroupRequest = { currency: currencyDraft };
+    setCurrencyStatus('saving');
+    setCurrencyMessage('');
+    try {
+      const updated = await apiClient.patch<GroupDetail>(
+        byId('/groups/{id}', group.id),
+        body,
+      );
+      setGroup(updated);
+      setCurrencyDraft(updated.currency);
+      setCurrencyStatus('idle');
+    } catch (error) {
+      setCurrencyMessage(
+        error instanceof ApiError
+          ? error.message
+          : 'Could not update the group currency',
+      );
+      setCurrencyStatus('error');
     }
   }
 
@@ -196,13 +247,16 @@ export function GroupDetailPage({
               <span className="rounded-full bg-settled/10 px-2.5 py-1 text-xs font-semibold text-settled">
                 {group.type === 'DIRECT' ? 'Direct split' : 'Group'}
               </span>
+              <span className="rounded-full bg-settled/10 px-2.5 py-1 text-xs font-semibold text-settled">
+                {group.currency}
+              </span>
               {group.archivedAt && (
                 <span className="rounded-full bg-paper px-2.5 py-1 text-xs font-semibold text-muted ring-1 ring-rule">
                   Archived
                 </span>
               )}
             </div>
-            {!archived && (
+            {!archived && currentUserNetCents < 0 && (
               <button
                 type="button"
                 onClick={() => setSettleOpen(true)}
@@ -212,6 +266,50 @@ export function GroupDetailPage({
               </button>
             )}
           </div>
+
+          {!archived && group.hasExpenses === false && (
+            <form
+              onSubmit={submitCurrency}
+              className="mt-4 flex flex-wrap items-center gap-3"
+            >
+              <label htmlFor="group-currency-select" className="text-sm font-semibold">
+                Currency
+              </label>
+              <select
+                id="group-currency-select"
+                className={`${inputClass} w-64 max-w-full sm:w-72`}
+                value={currencyDraft}
+                disabled={currencyStatus === 'saving'}
+                onChange={(event) => {
+                  setCurrencyDraft(event.target.value);
+                  setCurrencyMessage('');
+                  setCurrencyStatus('idle');
+                }}
+              >
+                {CURRENCIES.map((currency) => (
+                  <option key={currency.code} value={currency.code}>
+                    {currency.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                disabled={
+                  currencyStatus === 'saving' ||
+                  !currencyDraft ||
+                  currencyDraft === group.currency
+                }
+                className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper transition hover:bg-settled disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {currencyStatus === 'saving' ? 'Saving…' : 'Save currency'}
+              </button>
+              {currencyStatus === 'error' && currencyMessage && (
+                <p role="alert" className="w-full text-sm font-medium text-debt">
+                  {currencyMessage}
+                </p>
+              )}
+            </form>
+          )}
 
           <nav
             aria-label="Group sections"
@@ -239,13 +337,14 @@ export function GroupDetailPage({
               <ExpensesTab
                 groupId={group.id}
                 currentUserId={currentUserId}
+                groupCurrency={group.currency}
                 members={group.members}
                 archived={archived}
                 onChanged={refresh}
               />
             )}
-            {tab === 'balances' && <BalancesTab groupId={group.id} />}
-            {tab === 'activity' && <ActivityTab groupId={group.id} />}
+            {tab === 'balances' && <BalancesTab groupId={group.id} groupCurrency={group.currency} />}
+            {tab === 'activity' && <ActivityTab groupId={group.id} groupCurrency={group.currency} />}
             {tab === 'members' && (
               <MembersTab
                 groupId={group.id}
@@ -258,6 +357,7 @@ export function GroupDetailPage({
 
           <SettleUpDialog
             groupId={group.id}
+            groupCurrency={group.currency}
             open={settleOpen}
             onClose={() => setSettleOpen(false)}
             onSettled={refresh}

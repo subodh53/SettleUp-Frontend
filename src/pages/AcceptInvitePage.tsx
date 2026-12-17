@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, apiClient } from '../api/client.ts';
 import type { UserProfile } from '../api/contracts.ts';
 import { PasswordField } from '../components/PasswordField.tsx';
+import { CURRENCIES, suggestCurrencyFromTimezone } from '../lib/currencies.ts';
 
 type Status = 'idle' | 'loading' | 'error';
 
@@ -16,6 +17,9 @@ export function AcceptInvitePage({
   const token = new URLSearchParams(window.location.search).get('token') ?? '';
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [defaultCurrency, setDefaultCurrency] = useState(
+    suggestCurrencyFromTimezone(),
+  );
   const [status, setStatus] = useState<Status>('idle');
   const [message, setMessage] = useState('');
 
@@ -34,6 +38,7 @@ export function AcceptInvitePage({
         token,
         name: trimmedName,
         password,
+        defaultCurrency,
       });
       onAccepted(user);
     } catch (error) {
@@ -70,6 +75,23 @@ export function AcceptInvitePage({
             onChange={setPassword}
             minLength={8}
           />
+          <div className="grid gap-1.5">
+            <label htmlFor="accept-currency" className="text-sm font-semibold">
+              Default currency
+            </label>
+            <select
+              id="accept-currency"
+              className={inputClass}
+              value={defaultCurrency}
+              onChange={(event) => setDefaultCurrency(event.target.value)}
+            >
+              {CURRENCIES.map((currency) => (
+                <option key={currency.code} value={currency.code}>
+                  {currency.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <button
             type="submit"
             disabled={status === 'loading'}

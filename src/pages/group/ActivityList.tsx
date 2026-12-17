@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ApiError } from '../../api/client.ts';
+import { formatMoney } from '../../lib/money.ts';
 import type { ActivityFeed, ActivityItem } from '../../api/contracts.ts';
 
 const VERBS: Record<string, string> = {
@@ -35,10 +36,21 @@ function verbFor(action: string): string {
   return VERBS[action] ?? action.toLowerCase().replaceAll('_', ' ');
 }
 
+function amountFromMetadata(metadata: unknown): number | null {
+  if (!isRecord(metadata)) return null;
+  const snapshot = metadata.snapshot;
+  if (isRecord(snapshot) && typeof snapshot.amountCents === 'number') {
+    return snapshot.amountCents;
+  }
+  return null;
+}
+
 export function ActivityList({
   fetchPage,
+  groupCurrency,
 }: {
   fetchPage: (page: number) => Promise<ActivityFeed>;
+  groupCurrency?: string;
 }) {
   const [items, setItems] = useState<ActivityItem[]>([]);
   const [page, setPage] = useState(0);
@@ -112,12 +124,16 @@ export function ActivityList({
         <ul className="divide-y divide-rule rounded-3xl bg-surface px-5 shadow-lg ring-1 ring-ink/10">
           {items.map((item) => {
             const description = descriptionFromMetadata(item.metadata);
+            const amount = amountFromMetadata(item.metadata);
             return (
               <li key={item.id} className="py-4">
                 <p>
                   <strong>{item.actorName ?? item.actorEmail}</strong>{' '}
                   {verbFor(item.action)}
                   {description ? ` "${description}"` : ''}
+                  {amount !== null && groupCurrency
+                    ? ` for ${formatMoney(amount, groupCurrency)}`
+                    : ''}
                 </p>
                 <p className="mt-1 text-sm text-muted">
                   {new Date(item.createdAt).toLocaleString()}

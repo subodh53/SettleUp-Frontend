@@ -1,29 +1,28 @@
 import { useEffect, useState } from 'react';
 import { ApiError, apiClient } from '../../api/client.ts';
+import { formatMoney } from '../../lib/money.ts';
 import type { BalanceView } from '../../api/contracts.ts';
 
 type Status = 'loading' | 'done' | 'error';
 
-function fmt(cents: number): string {
-  if (cents === 0) {
-    return '0.00';
-  }
-  const amount = (Math.abs(cents) / 100).toFixed(2);
-  return cents > 0 ? `+$${amount}` : `-$${amount}`;
-}
-
-function balanceTitle(balance: BalanceView): string {
+function balanceTitle(balance: BalanceView, currency: string): string {
   const label = balance.name ?? balance.email;
   if (balance.netCents > 0) {
-    return `${label} is owed $${(balance.netCents / 100).toFixed(2)}`;
+    return `${label} is owed ${formatMoney(balance.netCents, currency)}`;
   }
   if (balance.netCents < 0) {
-    return `${label} owes $${(Math.abs(balance.netCents) / 100).toFixed(2)}`;
+    return `${label} owes ${formatMoney(Math.abs(balance.netCents), currency)}`;
   }
   return `${label} is settled`;
 }
 
-export function BalancesTab({ groupId }: { groupId: string }) {
+export function BalancesTab({
+  groupId,
+  groupCurrency,
+}: {
+  groupId: string;
+  groupCurrency: string;
+}) {
   const [status, setStatus] = useState<Status>('loading');
   const [balances, setBalances] = useState<BalanceView[]>([]);
   const [message, setMessage] = useState('');
@@ -87,7 +86,7 @@ export function BalancesTab({ groupId }: { groupId: string }) {
               <p className="truncate text-sm text-muted">{balance.email}</p>
             </div>
             <span
-              title={balanceTitle(balance)}
+              title={balanceTitle(balance, groupCurrency)}
               className={`shrink-0 font-semibold tabular-nums ${
                 balance.netCents > 0
                   ? 'text-settled'
@@ -96,7 +95,7 @@ export function BalancesTab({ groupId }: { groupId: string }) {
                     : 'text-muted'
               }`}
             >
-              {fmt(balance.netCents)}
+              {formatMoney(balance.netCents, groupCurrency)}
             </span>
           </li>
         ))}

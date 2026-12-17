@@ -10,13 +10,10 @@ import type {
   UserProfile,
   UserSearchResult,
 } from '../api/contracts.ts';
+import { formatMoney, parseAmountToCents } from '../lib/money.ts';
+import { CURRENCIES } from '../lib/currencies.ts';
 
-function formatNet(cents: number): string {
-  const amount = `$${(Math.abs(cents) / 100).toFixed(2)}`;
-  if (cents > 0) return `+${amount} owed to you`;
-  if (cents < 0) return `-${amount} you owe`;
-  return 'Settled up';
-}
+
 
 function byId(template: ApiPath, id: string): ApiPath {
   return template.replace('{id}', encodeURIComponent(id)) as ApiPath;
@@ -40,6 +37,7 @@ export function HomePage({ user }: { user: UserProfile }) {
 
   // Create group
   const [groupName, setGroupName] = useState('');
+  const [createCurrency, setCreateCurrency] = useState(user.defaultCurrency || 'EUR');
   const [createStatus, setCreateStatus] = useState<FormStatus>('idle');
   const [createMessage, setCreateMessage] = useState('');
 
@@ -48,12 +46,31 @@ export function HomePage({ user }: { user: UserProfile }) {
   const [splitAmount, setSplitAmount] = useState('');
   const [splitType, setSplitType] = useState<'EQUAL' | 'EXACT'>('EQUAL');
   const [otherShare, setOtherShare] = useState('');
+  const [splitCategoryId, setSplitCategoryId] = useState<string>('');
+  const [splitCategories, setSplitCategories] = useState<Category[]>([]);
   const [selectedPerson, setSelectedPerson] = useState<UserSearchResult | null>(null);
   const [splitStatus, setSplitStatus] = useState<FormStatus>('idle');
   const [splitMessage, setSplitMessage] = useState('');
 
   const userId = user.id;
-  const totalNetCents = Object.values(netsByGroup).reduce((sum, v) => sum + v, 0);
+  const profileCurrency = user.defaultCurrency || 'EUR';
+  // Q16: an existing DIRECT thread with the selected person keeps/adopts its
+  // own currency, so label and preview in that currency; otherwise the
+  // creator's profile currency is effective.
+  const effectiveCurrency =
+    (selectedPerson
+      ? groups.find(
+          (g) => g.type === 'DIRECT' && g.directOtherUserId === selectedPerson.id,
+        )?.currency
+      : undefined) ?? profileCurrency;
+  // Compute per-currency net subtotals from groups + netsByGroup
+  const netByCurrency = new Map<string, number>();
+  for (const group of groups) {
+    const net = netsByGroup[group.id];
+    if (net !== undefined) {
+      netByCurrency.set(group.currency, (netByCurrency.get(group.currency) ?? 0) + net);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -98,6 +115,12 @@ export function HomePage({ user }: { user: UserProfile }) {
     };
   }, [userId]);
 
+  useEffect(() => {
+    if (activeAction === 'split') {
+      loadSplitCategories();
+    }
+  }, [activeAction]);
+
   async function createGroup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = groupName.trim();
@@ -109,7 +132,10 @@ export function HomePage({ user }: { user: UserProfile }) {
     setCreateStatus('loading');
     setCreateMessage('');
     try {
-      const group = await apiClient.post<GroupSummary>('/groups', { name });
+      const group = await apiClient.post<GroupSummary>('/groups', {
+        name,
+        currency: createCurrency || profileCurrency,
+      });
       window.location.assign(`/groups/${group.id}`);
     } catch (error) {
       setCreateMessage(
@@ -124,26 +150,28 @@ export function HomePage({ user }: { user: UserProfile }) {
     return { id: created.id, email: created.email, name: null, status: 'INVITED' };
   }
 
-  function parseCents(text: string): number | null {
-    const trimmed = text.trim();
-    if (!trimmed) return null;
-    const value = Number(trimmed);
-    if (!Number.isFinite(value)) return null;
-    return Math.round(value * 100);
+  async function loadSplitCategories() {
+    try {
+      const categories = await apiClient.get<Category[]>('/categories');
+      setSplitCategories(categories);
+      if (splitCategoryId === '' && categories.length > 0) {
+        setSplitCategoryId(categories.find((c) => c.key === 'other')?.id ?? categories[0]?.id);
+      }
+    } catch {
+      // Ignore; the split expense path will report its own error.
+    }
   }
 
   async function splitExpense(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const description = splitDescription.trim();
-    const amountText = splitAmount.trim();
-    const dollars = Number(amountText);
-    const amountCents = amountText ? Math.round(dollars * 100) : NaN;
+    const amountCents = parseAmountToCents(splitAmount);
     if (!description) {
       setSplitMessage('Add a description for this expense.');
       setSplitStatus('error');
       return;
     }
-    if (!amountText || !Number.isFinite(dollars) || amountCents <= 0) {
+    if (amountCents === null || amountCents <= 0) {
       setSplitMessage('Enter an amount greater than zero.');
       setSplitStatus('error');
       return;
@@ -155,10 +183,10 @@ export function HomePage({ user }: { user: UserProfile }) {
     }
     let otherShareCents: number | null = null;
     if (splitType === 'EXACT') {
-      otherShareCents = parseCents(otherShare);
+      otherShareCents = parseAmountToCents(otherShare);
       if (otherShareCents === null || otherShareCents <= 0 || otherShareCents >= amountCents) {
         setSplitMessage(
-          'Enter their share — more than $0.00 and less than the total amount.',
+          'Enter their share — must be greater than 0 and less than the total amount.',
         );
         setSplitStatus('error');
         return;
@@ -174,8 +202,7 @@ export function HomePage({ user }: { user: UserProfile }) {
         return;
       }
       const group = await apiClient.post<GroupSummary>('/groups', { otherUserId: person.id });
-      const categories = await apiClient.get<Category[]>('/categories');
-      const categoryId = categories.find((c) => c.key === 'other')?.id ?? categories[0]?.id;
+      const categoryId = (splitCategoryId || splitCategories.find((c) => c.key === 'other')?.id) ?? splitCategories[0]?.id;
       if (!categoryId) {
         setSplitMessage('No expense category is available yet. Try again later.');
         setSplitStatus('error');
@@ -203,8 +230,8 @@ export function HomePage({ user }: { user: UserProfile }) {
     }
   }
 
-  const previewAmountCents = parseCents(splitAmount);
-  const previewOtherCents = splitType === 'EXACT' ? parseCents(otherShare) : null;
+  const previewAmountCents = parseAmountToCents(splitAmount);
+  const previewOtherCents = splitType === 'EXACT' ? parseAmountToCents(otherShare) : null;
   const previewValid =
     previewAmountCents !== null &&
     previewAmountCents > 0 &&
@@ -212,7 +239,7 @@ export function HomePage({ user }: { user: UserProfile }) {
       (previewOtherCents !== null &&
         previewOtherCents > 0 &&
         previewOtherCents < previewAmountCents));
-  const fmtCents = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+  const fmtCents = (cents: number) => formatMoney(cents, effectiveCurrency);
   const previewYourCents =
     previewValid && previewAmountCents !== null
       ? splitType === 'EXACT' && previewOtherCents !== null
@@ -231,7 +258,13 @@ export function HomePage({ user }: { user: UserProfile }) {
         {balancesLoaded ? (
           <>
             <p className="animate-reveal mt-2 font-ledger text-5xl leading-none tracking-tight tabular-nums sm:text-6xl">
-              {formatNet(totalNetCents)}
+              {netByCurrency.size > 0 && (
+                // Per-currency subtotals: e.g. "€24.00 owed · $10.00 owed"
+                [...netByCurrency.entries()]
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([currency, cents]) => formatMoney(cents, currency))
+                  .join(' · ')
+              )}
             </p>
             {Object.keys(netsByGroup).length === 0 && groups.length > 0 && (
               <p className="mt-2 text-sm text-paper/60">Based on groups whose balances loaded.</p>
@@ -291,6 +324,21 @@ export function HomePage({ user }: { user: UserProfile }) {
             {createStatus === 'error' && createMessage && (
               <p role="alert" className="rounded-2xl bg-debt/10 px-4 py-3 text-sm font-medium text-debt ring-1 ring-debt/20">{createMessage}</p>
             )}
+            <div className="grid gap-1.5">
+              <label htmlFor="create-group-currency" className="text-sm font-semibold">Currency</label>
+              <select
+                id="create-group-currency"
+                className={inputClass}
+                value={createCurrency}
+                onChange={(e) => setCreateCurrency(e.target.value)}
+              >
+                {CURRENCIES.map((option) => (
+                  <option key={option.code} value={option.code}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </form>
         )}
 
@@ -302,7 +350,15 @@ export function HomePage({ user }: { user: UserProfile }) {
             </div>
             <div className="grid gap-1.5">
               <label htmlFor="split-amount" className="text-sm font-semibold">Amount</label>
-              <input id="split-amount" required type="number" min="0.01" step="0.01" inputMode="decimal" placeholder="24.00" className={inputClass} value={splitAmount} onChange={(e) => setSplitAmount(e.target.value)} />
+              <input id="split-amount" required type="text" inputMode="decimal" placeholder="24.00" className={inputClass} value={splitAmount} onChange={(e) => setSplitAmount(e.target.value)} onKeyDown={(e) => { const k = e.key; if (k.length === 1 && !/[\d.,]/.test(k) && !e.ctrlKey && !e.metaKey) e.preventDefault(); }} />
+            </div>
+            <div className="grid gap-1.5">
+              <label htmlFor="split-category" className="text-sm font-semibold">Category</label>
+              <select id="split-category" className={inputClass} value={splitCategoryId} onChange={(e) => setSplitCategoryId(e.target.value)}>
+                {splitCategories.map((category) => (
+                  <option key={category.id} value={category.id}>{category.name}</option>
+                ))}
+              </select>
             </div>
             {selectedPerson ? (
               <div className="grid gap-1.5">
@@ -380,14 +436,13 @@ export function HomePage({ user }: { user: UserProfile }) {
                 </label>
                 <input
                   id="split-other-share"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
+                  type="text"
                   inputMode="decimal"
                   placeholder="0.00"
                   className={inputClass}
                   value={otherShare}
                   onChange={(e) => setOtherShare(e.target.value)}
+                  onKeyDown={(e) => { const k = e.key; if (k.length === 1 && !/[\d.,]/.test(k) && !e.ctrlKey && !e.metaKey) e.preventDefault(); }}
                 />
               </div>
             )}
@@ -440,7 +495,7 @@ export function HomePage({ user }: { user: UserProfile }) {
                     </span>
                     {netsByGroup[group.id] !== undefined && (
                       <span className={`block text-sm font-medium ${netsByGroup[group.id] > 0 ? 'text-settled' : netsByGroup[group.id] < 0 ? 'text-debt' : 'text-muted'}`}>
-                        {formatNet(netsByGroup[group.id])}
+                        {formatMoney(netsByGroup[group.id], group.currency)}
                       </span>
                     )}
                   </span>

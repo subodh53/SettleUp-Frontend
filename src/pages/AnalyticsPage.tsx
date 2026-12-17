@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, apiClient } from '../api/client.ts';
-import type { AnalyticsResponse } from '../api/contracts.ts';
+import type { AnalyticsResponse, UserProfile } from '../api/contracts.ts';
+import { CURRENCIES } from '../lib/currencies.ts';
+import { formatMoney } from '../lib/money.ts';
 
 type GroupBy = 'category' | 'month';
 
@@ -12,13 +14,6 @@ interface Filters {
 
 const inputClass =
   'w-full rounded-xl border border-rule bg-surface px-4 py-3 transition focus:border-settled focus:outline-none focus:ring-2 focus:ring-settled/30';
-
-function fmt(cents: number): string {
-  return new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(cents / 100);
-}
 
 export function AnalyticsPage() {
   const [groupBy, setGroupBy] = useState<GroupBy>('category');
@@ -32,11 +27,29 @@ export function AnalyticsPage() {
   const [data, setData] = useState<AnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [currency, setCurrency] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     apiClient
+      .get<UserProfile>('/auth/me')
+      .then((profile) => {
+        if (!cancelled) setCurrency(profile.defaultCurrency);
+      })
+      .catch(() => {
+        if (!cancelled) setCurrency('EUR');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (currency === null) return;
+    let cancelled = false;
+    apiClient
       .get<AnalyticsResponse>('/analytics/me', {
+        currency,
         groupBy: applied.groupBy,
         ...(applied.from
           ? { from: new Date(applied.from).toISOString() }
@@ -62,7 +75,7 @@ export function AnalyticsPage() {
     return () => {
       cancelled = true;
     };
-  }, [applied]);
+  }, [applied, currency]);
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,6 +120,26 @@ export function AnalyticsPage() {
             >
               <option value="category">Category</option>
               <option value="month">Month</option>
+            </select>
+          </div>
+          <div>
+            <label
+              htmlFor="analytics-currency"
+              className="text-sm font-medium text-muted"
+            >
+              Currency
+            </label>
+            <select
+              id="analytics-currency"
+              className={inputClass}
+              value={currency ?? 'EUR'}
+              onChange={(event) => setCurrency(event.target.value)}
+            >
+              {CURRENCIES.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.code}
+                </option>
+              ))}
             </select>
           </div>
           <div>
@@ -161,10 +194,10 @@ export function AnalyticsPage() {
           <p className="mt-6 text-muted">Loading spending…</p>
         )}
 
-        <div className="mt-6 max-w-2xl rounded-3xl bg-ink p-6 text-paper shadow-xl">
+          <div className="mt-6 max-w-2xl rounded-3xl bg-ink p-6 text-paper shadow-xl">
           <p className="text-sm text-paper/60">Total consumed spend</p>
           <p className="mt-2 font-ledger text-5xl leading-none tracking-tight tabular-nums">
-            {fmt(data?.totalCents ?? 0)}
+            {formatMoney(data?.totalCents ?? 0, currency ?? 'EUR')}
           </p>
         </div>
 
@@ -184,7 +217,7 @@ export function AnalyticsPage() {
                     {bucket.label}
                   </span>
                   <span className="shrink-0 font-ledger text-lg tabular-nums">
-                    {fmt(bucket.amountCents)}
+                    {formatMoney(bucket.amountCents, currency ?? 'EUR')}
                   </span>
                 </div>
                 <div className="mt-2 h-2 rounded-full bg-ink/10">

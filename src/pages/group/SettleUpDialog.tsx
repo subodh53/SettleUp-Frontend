@@ -1,5 +1,6 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { ApiError, apiClient, type ApiPath } from '../../api/client.ts';
+import { formatMoney } from '../../lib/money.ts';
 import type {
   BalanceView,
   SettlementPreview,
@@ -8,14 +9,10 @@ import type {
 
 interface SettleUpDialogProps {
   groupId: string;
+  groupCurrency: string;
   open: boolean;
   onClose: () => void;
   onSettled: () => void;
-}
-
-function fmt(cents: number): string {
-  const sign = cents < 0 ? '-' : '';
-  return `${sign}$${(Math.abs(cents) / 100).toFixed(2)}`;
 }
 
 // apiClient only substitutes {id} for GET (getById); reuse the same
@@ -26,6 +23,7 @@ function byId(template: ApiPath, id: string): ApiPath {
 
 export function SettleUpDialog({
   groupId,
+  groupCurrency,
   open,
   onClose,
   onSettled,
@@ -149,7 +147,7 @@ export function SettleUpDialog({
                   className="py-3"
                 >
                   <span className="font-ledger tabular-nums">
-                    {`${nameFor(transfer.fromUserId)} pays ${nameFor(transfer.toUserId)} ${fmt(transfer.amountCents)}`}
+                    {`${nameFor(transfer.fromUserId)} pays ${nameFor(transfer.toUserId)} ${formatMoney(transfer.amountCents, groupCurrency)}`}
                   </span>
                 </li>
               ))}

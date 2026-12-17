@@ -9,6 +9,7 @@ import { GroupDetailPage } from './pages/GroupDetailPage.tsx'
 import { HistoryPage } from './pages/HistoryPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { RegisterPage } from './pages/RegisterPage.tsx'
+import { ProfilePage } from './pages/ProfilePage.tsx'
 import { VerifyEmailPage } from './pages/VerifyEmailPage.tsx'
 
 function navClass(active: boolean, solid = false): string {
@@ -75,7 +76,13 @@ export default function App() {
                 >
                   Analytics
                 </a>
-                <span className="px-2 py-1.5 text-ink/70">{user.name ?? user.email}</span>
+                <a
+                  href="/profile"
+                  aria-current={path === '/profile' ? 'page' : undefined}
+                  className={navClass(path === '/profile')}
+                >
+                  {user.name ?? user.email}
+                </a>
                 <button
                   type="button"
                   onClick={() => void logout()}
@@ -123,6 +130,13 @@ export default function App() {
             onAccepted={(profile) => {
               setUser(profile)
               window.location.assign('/')
+            }}
+          />
+        ) : path === '/profile' ? (
+          <ProfilePage
+            profile={user!}
+            onUpdated={(updated) => {
+              setUser(updated)
             }}
           />
         ) : path === '/history' ? (
