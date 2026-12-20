@@ -58,6 +58,8 @@ const TIMEZONE_TO_CURRENCY: Record<string, string> = {
   'Australia/Sydney': 'AUD',
   'Pacific/Auckland': 'NZD',
   'Asia/Kolkata': 'INR',
+  // Older IANA name for the same zone; some browsers report this spelling.
+  'Asia/Calcutta': 'INR',
   'Asia/Dubai': 'AED',
   'Asia/Singapore': 'SGD',
   'Asia/Hong_Kong': 'HKD',
