@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, apiClient } from '../api/client.ts';
 import type { UserProfile } from '../api/contracts.ts';
 import { PasswordField } from '../components/PasswordField.tsx';
-import { CURRENCIES, suggestCurrency } from '../lib/currencies.ts';
+import { CURRENCIES, suggestCurrencyFromTimezone } from '../lib/currencies.ts';
 
 type Status = 'idle' | 'loading' | 'error';
 
@@ -18,7 +18,7 @@ export function AcceptInvitePage({
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [defaultCurrency, setDefaultCurrency] = useState(
-    suggestCurrency(),
+    suggestCurrencyFromTimezone(),
   );
   const [status, setStatus] = useState<Status>('idle');
   const [message, setMessage] = useState('');

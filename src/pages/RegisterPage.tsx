@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, apiClient } from '../api/client.ts';
 import { PasswordField } from '../components/PasswordField.tsx';
-import { CURRENCIES, suggestCurrency } from '../lib/currencies.ts';
+import { CURRENCIES, suggestCurrencyFromTimezone } from '../lib/currencies.ts';
 
 type Status = 'idle' | 'loading' | 'success' | 'error';
 
@@ -16,7 +16,7 @@ export function RegisterPage() {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [defaultCurrency, setDefaultCurrency] = useState(
-    suggestCurrency(),
+    suggestCurrencyFromTimezone(),
   );
   const [status, setStatus] = useState<Status>('idle');
   const [message, setMessage] = useState('');
