@@ -4,7 +4,26 @@ import type { Category, ExpenseView, GroupMemberView } from '../../api/contracts
 
 import { formatMoney, formatAmountForInput, parseAmountToCents } from '../../lib/money.ts';
 
-type SplitType = 'EQUAL' | 'EXACT';
+type SplitType = 'EQUAL' | 'EXACT' | 'PERCENT';
+
+/** Parse a percent string ("33.33", "60", "0.5") to integer basis points via string math. Null when unparseable or >100%. */
+function parsePercentToBps(text: string): number | null {
+  const trimmed = text.trim();
+  const match = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(trimmed);
+  if (!match) return null;
+  const whole = Number(match[1]);
+  const fraction = match[2] ? Number(match[2].padEnd(2, '0')) : 0;
+  const bps = whole * 100 + fraction;
+  return bps <= 10000 ? bps : null;
+}
+
+/** Render basis points as a human percent for inputs: 6000 -> "60", 3333 -> "33.33", 50 -> "0.5". */
+function formatBpsForInput(bps: number): string {
+  const whole = Math.floor(bps / 100);
+  const fraction = bps % 100;
+  if (fraction === 0) return String(whole);
+  return `${whole}.${String(fraction).padStart(2, '0').replace(/0$/, '')}`;
+}
 
 interface ExpensesTabProps {
   groupId: string;
@@ -68,6 +87,7 @@ export function ExpensesTab({
   const [splitType, setSplitType] = useState<SplitType>('EQUAL');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [exactAmounts, setExactAmounts] = useState<Record<string, string>>({});
+  const [percentages, setPercentages] = useState<Record<string, string>>({});
 
   const [editing, setEditing] = useState<ExpenseView | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -144,6 +164,27 @@ export function ExpensesTab({
       totalCents === null ||
       totalCents <= 0 ||
       exactSumCents !== totalCents);
+  const percentBpsByUser: Record<string, number | null> = Object.fromEntries(
+    selectedIds.map((userId) => [
+      userId,
+      parsePercentToBps(percentages[userId] ?? ''),
+    ]),
+  );
+  const percentTotalBps = selectedIds.reduce(
+    (sum, userId) => sum + (percentBpsByUser[userId] ?? 0),
+    0,
+  );
+  const percentInvalid = selectedIds.some((userId) => {
+    const bps = percentBpsByUser[userId];
+    return bps === null || bps <= 0;
+  });
+  const percentSubmitDisabled =
+    splitType === 'PERCENT' &&
+    (selectedIds.length === 0 ||
+      totalCents === null ||
+      totalCents <= 0 ||
+      percentInvalid ||
+      percentTotalBps !== 10000);
 
   function toggleParticipant(userId: string) {
     setSelectedIds((prev) =>
@@ -161,6 +202,7 @@ export function ExpensesTab({
     setSplitType('EQUAL');
     setSelectedIds([]);
     setExactAmounts({});
+    setPercentages({});
     setFormError('');
     // Keep payer and category selections as-is.
   }
@@ -183,6 +225,16 @@ export function ExpensesTab({
           split.userId,
           formatAmountForInput(split.amountCents),
         ]),
+      ),
+    );
+    setPercentages(
+      Object.fromEntries(
+        ordered
+          .filter((split) => split.percentageBps !== null)
+          .map((split) => [
+            split.userId,
+            formatBpsForInput(split.percentageBps as number),
+          ]),
       ),
     );
     setFormError('');
@@ -220,6 +272,10 @@ export function ExpensesTab({
       setFormError('Exact shares must add up to the total amount.');
       return;
     }
+    if (splitType === 'PERCENT' && percentTotalBps !== 10000) {
+      setFormError('Percentages must add up to 100%.');
+      return;
+    }
 
     const exactCents: Record<string, number> = {};
     for (const userId of selectedIds) {
@@ -237,7 +293,9 @@ export function ExpensesTab({
       participants: selectedIds.map((userId) =>
         splitType === 'EXACT'
           ? { userId, amountCents: exactCents[userId] ?? 0 }
-          : { userId },
+          : splitType === 'PERCENT'
+            ? { userId, percentageBps: percentBpsByUser[userId] ?? 0 }
+            : { userId },
       ),
     };
 
@@ -301,6 +359,28 @@ export function ExpensesTab({
     return selectedIds.map((userId, index) => ({
       userId,
       cents: base + (index < remainder ? 1 : 0),
+    }));
+  }
+
+  // Mirrors the server rule: floor(total x bps / 10000) each, leftover to the first selected.
+  function percentShares(): { userId: string; cents: number }[] {
+    if (
+      totalCents === null ||
+      totalCents <= 0 ||
+      selectedIds.length === 0 ||
+      percentInvalid
+    ) {
+      return [];
+    }
+    const totalBig = BigInt(totalCents);
+    const amounts = selectedIds.map((userId) =>
+      Number((totalBig * BigInt(percentBpsByUser[userId] as number)) / 10000n),
+    );
+    const assigned = amounts.reduce((acc, amount) => acc + amount, 0);
+    amounts[0] += totalCents - assigned;
+    return selectedIds.map((userId, index) => ({
+      userId,
+      cents: amounts[index],
     }));
   }
 
@@ -444,6 +524,18 @@ export function ExpensesTab({
                 >
                   Exact
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={splitType === 'PERCENT'}
+                  onClick={() => setSplitType('PERCENT')}
+                  className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                    splitType === 'PERCENT'
+                      ? 'bg-settled text-paper'
+                      : 'bg-paper text-ink ring-1 ring-rule hover:ring-settled/40'
+                  }`}
+                >
+                  Percentage
+                </button>
               </div>
             </div>
 
@@ -498,6 +590,31 @@ export function ExpensesTab({
                           />
                         </span>
                       )}
+                      {splitType === 'PERCENT' && isSelected && (
+                        <span className="flex items-center gap-2">
+                          <input
+                            id={`expense-percent-${member.userId}`}
+                            type="text"
+                            inputMode="decimal"
+                            placeholder="0%"
+                            aria-label={`Percentage for ${member.name ?? member.email}`}
+                            className={smallInputClass}
+                            value={percentages[member.userId] ?? ''}
+                            onChange={(event) =>
+                              setPercentages((prev) => ({
+                                ...prev,
+                                [member.userId]: event.target.value,
+                              }))
+                            }
+                          />
+                          <label
+                            htmlFor={`expense-percent-${member.userId}`}
+                            className="text-sm text-muted"
+                          >
+                            %
+                          </label>
+                        </span>
+                      )}
                     </li>
                   );
                 })}
@@ -521,6 +638,44 @@ export function ExpensesTab({
                     ))}
                   </ul>
                 )
+              ) : splitType === 'PERCENT' ? (
+                totalCents === null || totalCents <= 0 ? (
+                  <p>Enter an amount to preview the split.</p>
+                ) : selectedIds.length === 0 ? (
+                  <p>Select at least one participant to preview the split.</p>
+                ) : (
+                  <>
+                    <p>
+                      {`Percentages sum to ${formatBpsForInput(percentTotalBps)}% of 100%.`}
+                    </p>
+                    {percentTotalBps < 10000 && (
+                      <p className="mt-1 font-medium text-debt">
+                        {`Add ${formatBpsForInput(10000 - percentTotalBps)}% more.`}
+                      </p>
+                    )}
+                    {percentTotalBps > 10000 && (
+                      <p className="mt-1 font-medium text-debt">
+                        {`Remove ${formatBpsForInput(percentTotalBps - 10000)}%.`}
+                      </p>
+                    )}
+                    {percentInvalid ? (
+                      <p className="mt-1 font-medium text-debt">
+                        Enter a percentage greater than 0 for every selected
+                        participant.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 grid gap-1">
+                        {percentShares().map((share) => (
+                          <li key={share.userId}>
+                            <span className="font-ledger tabular-nums">
+                              {formatMoney(share.cents, groupCurrency)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )
               ) : (
                 <>
                   <p>
@@ -543,7 +698,9 @@ export function ExpensesTab({
             <div className="flex flex-wrap gap-3">
               <button
                 type="submit"
-                disabled={submitting || exactSubmitDisabled}
+                disabled={
+                  submitting || exactSubmitDisabled || percentSubmitDisabled
+                }
                 className="rounded-full bg-ink px-5 py-3 font-semibold text-paper transition hover:bg-settled active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {submitting
