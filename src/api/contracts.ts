@@ -94,6 +94,7 @@ export interface ExpenseSplitView {
   userId: string;
   position: number;
   amountCents: number;
+  percentageBps: number | null;
 }
 
 export interface ExpenseView {
@@ -101,7 +102,7 @@ export interface ExpenseView {
   groupId: string;
   description: string;
   amountCents: number;
-  splitType: 'EQUAL' | 'EXACT';
+  splitType: 'EQUAL' | 'EXACT' | 'PERCENT';
   categoryId: string;
   paidByUserId: string;
   spentAt: string;
