@@ -254,7 +254,7 @@ export function HomePage({ user }: { user: UserProfile }) {
   return (
     <main>
       <section className="mt-8 rounded-3xl bg-ink p-8 text-paper shadow-xl sm:p-10">
-        <p className="text-sm text-paper/60">Net across your groups</p>
+        <p className="text-sm text-paper/60">Net across yourrrrr groups</p>
         {balancesLoaded ? (
           <>
             <p className="animate-reveal mt-2 font-ledger text-5xl leading-none tracking-tight tabular-nums sm:text-6xl">
