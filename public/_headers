@@ -1,0 +1,6 @@
+# The service worker must never be served stale, or installs get stuck
+# on old code. (Netlify-style headers, matching public/_redirects.)
+/sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+/manifest.webmanifest
+  Cache-Control: public, max-age=0, must-revalidate

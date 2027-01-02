@@ -3,6 +3,8 @@ import { apiClient } from './api/client.ts'
 import type { UserProfile } from './api/contracts.ts'
 import { HomePage } from './components/HomePage.tsx'
 import { LandingPage } from './components/LandingPage.tsx'
+import { PwaInstallPrompt } from './components/PwaInstallPrompt.tsx'
+import { PwaUpdatePrompt } from './components/PwaUpdatePrompt.tsx'
 import { AcceptInvitePage } from './pages/AcceptInvitePage.tsx'
 import { AnalyticsPage } from './pages/AnalyticsPage.tsx'
 import { GroupDetailPage } from './pages/GroupDetailPage.tsx'
@@ -162,6 +164,14 @@ export default function App() {
         ) : (
           <LandingPage />
         )}
+      </div>
+
+      <div
+        className="pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto flex w-full max-w-md flex-col gap-2"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <PwaUpdatePrompt />
+        <PwaInstallPrompt />
       </div>
     </div>
   )
